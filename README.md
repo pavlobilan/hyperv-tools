@@ -84,7 +84,7 @@ At the end the script asks whether to start the VM (Enter = yes) and then closes
 ### What it configures
 
 - vCPU: asked at runtime, from 1 to the host's logical processor count (default 4, or the host maximum if lower)
-- Memory: static, size asked at runtime (default 8 GB, limited to host memory)
+- Memory: static, size asked at runtime in GB (`8`, `0.5`) or in MB with the unit (`512 MB`); default 8 GB, from 32 MB to host memory, rounded up to a multiple of 2 MB
 - Disks: number and sizes asked at runtime (default 2 disks: 60 GB and 200 GB), all dynamic VHDX
 - Secure Boot: asked at runtime, off by default; when enabled, the template is chosen (Microsoft Windows or Microsoft UEFI CA for Linux)
 - Virtual TPM: asked at runtime, off by default (uses a local key protector); without it the Linux EFI stub prints a harmless "Failed to measure data" warning at boot
@@ -122,6 +122,7 @@ Edit the variables at the top of the script to change defaults:
 |---|---|---|
 | `$DefaultCpuCount` | `4` | vCPU count |
 | `$DefaultMemoryGB` | `8` | memory, GB |
+| `$MinMemoryMB` | `32` | minimum memory, MB |
 | `$DefaultDisks` | `2` | number of disks |
 | `$DefaultSizesGB` | `60, 200` | sizes of disk 1, 2, ..., GB |
 | `$ExtraDiskSizeGB` | `100` | size of further disks, GB |

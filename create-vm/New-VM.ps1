@@ -5,7 +5,7 @@
     Creates a Hyper-V Generation 2 VM for a nested virtualization host.
 .DESCRIPTION
     - vCPU count asked interactively (default 4, or fewer if the host has fewer; up to the host's logical processors), static memory;
-    - memory size, number of disks and their sizes are asked interactively;
+    - memory size (GB, or MB with the unit, e.g. 512 MB), number of disks and their sizes are asked interactively;
     - disks are dynamic: <VMName>.vhdx (system), <VMName>-Data.vhdx, <VMName>-Data2.vhdx, ...;
     - VM config: <RootPath>\<VMName>\Virtual Machines
     - disks:     <RootPath>\<VMName>\Virtual Hard Disks
@@ -24,6 +24,7 @@ $ErrorActionPreference = 'Stop'
 # --- VM settings ---
 $DefaultCpuCount = 4
 $DefaultMemoryGB = 8
+$MinMemoryMB     = 32           # Hyper-V minimum
 $DefaultDisks    = 2
 $DefaultSizesGB  = @(60, 200)   # defaults for disk 1, 2, ...
 $ExtraDiskSizeGB = 100          # default for disks beyond the list above
@@ -56,6 +57,24 @@ function Read-Number {
         $n = 0
         if ([int]::TryParse($raw, [ref]$n) -and $n -ge $Min -and $n -le $Max) { return $n }
         Write-Host "  Enter a whole number from $Min to $Max." -ForegroundColor Yellow
+    }
+}
+
+# Prompt for a memory size: a number in GB (8, 0.5) or in MB with the unit (512 MB, 512MB, 2 GB);
+# returns MB, rounded up to a multiple of 2 MB (Hyper-V requirement), in [MinMB, MaxMB]
+function Read-MemoryMB {
+    param([string]$Prompt, [int]$DefaultGB, [int]$MinMB, [int]$MaxMB)
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    while ($true) {
+        $raw = (Read-Host "$Prompt [$DefaultGB]").Trim()
+        if (-not $raw) { return $DefaultGB * 1024 }
+        if ($raw -match '^(\d+(?:[.,]\d+)?)\s*(mb|m|gb|g)?$') {
+            $num = [double]::Parse(($Matches[1] -replace ',', '.'), $inv)
+            $mb  = if ($Matches[2] -in 'mb', 'm') { $num } else { $num * 1024 }
+            $mb  = [math]::Ceiling($mb / 2) * 2
+            if ($mb -ge $MinMB -and $mb -le $MaxMB) { return [int]$mb }
+        }
+        Write-Host "  Enter a size from $MinMB MB to $([math]::Floor($MaxMB / 1024)) GB, e.g. 8 (GB) or 512 MB." -ForegroundColor Yellow
     }
 }
 
@@ -113,13 +132,15 @@ try {
     $DiskPath = Join-Path $VMFolder 'Virtual Hard Disks'
 
     # --- Memory (static, limited to the host's physical memory) ---
-    $HostMemGB = [math]::Floor((Get-VMHost).MemoryCapacity / 1GB)
-    $FreeMemGB = [math]::Floor((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1KB / 1GB)
-    $MemoryGB  = Read-Number "Memory, GB (host: $HostMemGB GB, free: $FreeMemGB GB)" ([math]::Min($DefaultMemoryGB, $HostMemGB)) 1 $HostMemGB
-    if ($MemoryGB -gt $FreeMemGB) {
-        Write-Host "  Warning: only $FreeMemGB GB is free now; the VM may fail to start." -ForegroundColor Yellow
+    $HostMemMB = [int][math]::Floor((Get-VMHost).MemoryCapacity / 1MB)
+    $FreeMemMB = [int][math]::Floor((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1KB)
+    $HostMemGB = [math]::Floor($HostMemMB / 1024)
+    $FreeMemGB = [math]::Floor($FreeMemMB / 1024)
+    $MemoryMB  = Read-MemoryMB "Memory, GB or MB (e.g. 512 MB; host: $HostMemGB GB, free: $FreeMemGB GB)" ([math]::Min($DefaultMemoryGB, $HostMemGB)) $MinMemoryMB $HostMemMB
+    if ($MemoryMB -gt $FreeMemMB) {
+        Write-Host "  Warning: only $FreeMemMB MB is free now; the VM may fail to start." -ForegroundColor Yellow
     }
-    $MemoryBytes = [int64]$MemoryGB * 1GB
+    $MemoryBytes = [int64]$MemoryMB * 1MB
 
     # --- Disks ---
     $DiskCount = Read-Number 'Number of disks' $DefaultDisks 1 $MaxDisks
@@ -247,7 +268,8 @@ try {
     Write-Host ''
     Write-Host ("  VM folder:         {0}" -f $vm.Path)
     Write-Host ("  vCPU:              {0}" -f (Get-VMProcessor -VMName $VMName).Count)
-    Write-Host ("  Memory:            {0} GB (static)" -f ($vm.MemoryStartup / 1GB))
+    $MemText = if ($vm.MemoryStartup % 1GB) { '{0} MB' -f ($vm.MemoryStartup / 1MB) } else { '{0} GB' -f ($vm.MemoryStartup / 1GB) }
+    Write-Host ("  Memory:            {0} (static)" -f $MemText)
     $fw = Get-VMFirmware -VMName $VMName
     Write-Host ("  Secure Boot:       {0}{1}" -f $fw.SecureBoot, $(if ($fw.SecureBoot -eq 'On') { " ($($fw.SecureBootTemplate))" } else { '' }))
     Write-Host ("  Virtual TPM:       {0}" -f $(if ((Get-VMSecurity -VMName $VMName).TpmEnabled) { 'On' } else { 'Off' }))
