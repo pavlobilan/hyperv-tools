@@ -13,7 +13,7 @@ Run PowerShell as Administrator on the Hyper-V host:
 & ([scriptblock]::Create((irm "https://raw.githubusercontent.com/pavlobilan/hyperv-tools/main/hyperv-tools.ps1")))
 ```
 
-The script asks which operation to run, downloads that tool to a temporary folder and runs it in a separate PowerShell process:
+The script asks which operation to run, downloads that tool from the latest commit (so a fresh push is used at once, without the 5-minute raw.githubusercontent.com cache) to a temporary folder and runs it in a separate PowerShell process:
 
 ```text
 hyperv-tools

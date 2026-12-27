@@ -11,8 +11,8 @@
     .\hyperv-tools.ps1 [create|rename] [arguments of the tool]
 
   The tool runs in a separate PowerShell process. When run from a clone, the files next to this
-  script are used; otherwise the chosen tool is downloaded to a temporary folder
-  (branch: $env:HVT_BRANCH, default main).
+  script are used; otherwise the chosen tool is downloaded to a temporary folder, from the latest
+  commit of the branch $env:HVT_BRANCH (default main), so a fresh push is used without cache delay.
 #>
 # No [CmdletBinding()]/[Parameter()]: arguments that do not match $Operation stay in $args and go to the tool
 param([string]$Operation)
@@ -65,7 +65,16 @@ if ($Local -and (Test-Path -LiteralPath $Local -PathType Leaf)) {
     $TempDir = Join-Path $env:TEMP ('hyperv-tools-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $TempDir | Out-Null
     $Script = Join-Path $TempDir (Split-Path $Tools[$Op] -Leaf)
-    $Url = "https://raw.githubusercontent.com/$Repo/$Branch/$($Tools[$Op])"
+    # raw.githubusercontent.com caches a branch URL for up to 5 minutes, so the branch is resolved
+    # to its latest commit first and the tool is downloaded by that commit (falls back to the branch)
+    $Ref = $Branch
+    try {
+        $Sha = (Invoke-WebRequest -Uri "https://api.github.com/repos/$Repo/commits/$Branch" -Headers @{ Accept = 'application/vnd.github.sha' } -UseBasicParsing).Content
+        if ($Sha -is [byte[]]) { $Sha = [Text.Encoding]::ASCII.GetString($Sha) }
+        $Sha = "$Sha".Trim()
+        if ($Sha -match '^[0-9a-f]{40}$') { $Ref = $Sha }
+    } catch { }
+    $Url = "https://raw.githubusercontent.com/$Repo/$Ref/$($Tools[$Op])"
     Write-Host "Downloading $($Tools[$Op])..."
     try {
         Invoke-WebRequest -Uri $Url -OutFile $Script -UseBasicParsing
